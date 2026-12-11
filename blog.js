@@ -126,3 +126,80 @@ if($('#filters')){
  render()
  if(archive&&/^#year-\d{4}$/.test(location.hash))$(location.hash)?.scrollIntoView()
 }
+
+
+// Each article uses its own anonymous random key, never a browser-wide ID.
+const heart=document.querySelector('[data-like]')
+if(heart){
+ const id=heart.dataset.like, key='paper.like.'+id
+ const endpoint='https://zhijian-becoming.crafty-crab-2183.chatgpt.site/api/likes/'+id
+ const local=location.protocol==='file:'
+ const statusNode=$('#like-status')
+ let busy=false, count=null, retry, state
+ function read(){
+  try{return JSON.parse(localStorage.getItem(key))}catch{return null}
+ }
+ function fresh(){
+  const a=crypto.getRandomValues(new Uint8Array(16))
+  return {token:[...a].map(n=>n.toString(16).padStart(2,'0')).join(''),liked:false,pending:false}
+ }
+ state=read()||fresh()
+ function save(){
+  try{localStorage.setItem(key,JSON.stringify(state));return true}catch{return false}
+ }
+ function draw(message=''){
+  heart.setAttribute('aria-pressed',String(state.liked))
+  heart.title=state.liked?'取消点赞':'给这篇文章点赞'
+  $('#like-label').textContent=state.liked?'已点赞':'点赞'
+  $('#like-count').textContent=count===null?'':String(count)
+  statusNode.textContent=message
+ }
+ async function sync(){
+  if(busy||local)return
+  clearTimeout(retry)
+  busy=true
+  const pending=state.pending, liked=state.liked
+  const controller=new AbortController()
+  const timer=setTimeout(()=>controller.abort(),10000)
+  let success=false
+  try{
+   const response=await fetch(endpoint,{...(pending?{method:'POST',body:state.token+':'+Number(liked)}:{}),signal:controller.signal,credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'})
+   if(!response.ok)throw Error()
+   const data=await response.json()
+   if(!Number.isSafeInteger(data.count)||data.count<0)throw Error()
+   success=true
+   count=data.count
+   if(pending&&liked===state.liked&&read()?.token===state.token){
+    state.pending=false
+    save()
+   }
+   draw(state.pending?'正在同步…':'')
+  }catch{
+   count=null
+   draw(state.pending?'已保存在本机，待同步':'暂时无法获取点赞数')
+  }finally{
+   clearTimeout(timer)
+   busy=false
+   if(state.pending)retry=setTimeout(sync,success?0:30000)
+  }
+ }
+ heart.onclick=()=>{
+  const old=state
+  state={...state,liked:!state.liked,pending:!local}
+  if(!save()){
+   state=old
+   draw('请允许浏览器存储后再点赞')
+   return
+  }
+  if(count!==null)count=Math.max(0,count+(state.liked?1:-1))
+  draw(local?'本地预览，仅保存在本机':'正在同步…')
+  sync()
+ }
+ addEventListener('storage',ev=>{
+  if(ev.key===key){state=read()||fresh();draw();sync()}
+ })
+ addEventListener('online',sync)
+ addEventListener('pageshow',ev=>{if(ev.persisted){state=read()||fresh();draw();sync()}})
+ draw(local?'本地预览，仅保存在本机':'')
+ sync()
+}

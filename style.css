@@ -150,3 +150,13 @@ nav.open{display:flex}
  #archive #filters a{display:none}
  #archive select{display:block;width:100%;font-size:16px}
 }
+
+.applause{text-align:center;margin:42px 0 22px}
+.heart{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;min-width:134px;padding:8px 23px;border:1px solid var(--line);border-radius:40px;transition:background .2s,color .2s,border-color .2s}
+.heart svg{transition:transform .2s}
+.heart:hover svg{transform:scale(1.12)}
+.heart[aria-pressed=true],.heart:hover{color:#ae3b50;border-color:#de99a3;background:#fff1ef}
+.dark .heart[aria-pressed=true],.dark .heart:hover{color:#ffabb9;background:#3c2733;border-color:#aa6474}
+.heart[aria-pressed=true] svg{fill:currentColor}
+#like-count:not(:empty){padding-left:12px;border-left:1px solid currentColor;font:17px Georgia}
+#like-status{display:block;min-height:24px;margin-top:6px}
