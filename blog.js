@@ -1,5 +1,7 @@
 const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
-const dark=()=>document.documentElement.classList.contains('dark')
+function initPage(signal){
+ const listen=(name,fn,opts={})=>window.addEventListener(name,fn,{...opts,signal})
+ const dark=()=>document.documentElement.classList.contains('dark')
 const theme=()=>{
  $('#night').setAttribute('aria-pressed',dark())
  $('#night').title=dark()?'日间模式':'夜读模式'
@@ -15,8 +17,8 @@ function scrollState(){
  $('#top').hidden=scrollY<500
  if($('progress')) $('progress').value=scrollY/Math.max(1,$('.text').getBoundingClientRect().bottom+scrollY-innerHeight)
 }
-addEventListener('scroll',scrollState,{passive:true})
-addEventListener('load',scrollState)
+listen('scroll',scrollState,{passive:true})
+listen('load',scrollState)
 $('#top').onclick=()=>scrollTo(0,0)
 if($('#scene')){
  const slides=[['summer','夏日，少女在电车上听歌望海'],['maple','红叶落下时'],['sea','海风与远山']]
@@ -94,7 +96,7 @@ if($('#filters')){
    }
   }
   select.value=cat
-  select.onchange=()=>{location.href=(archive?'archive':'notes')+'.html'+(select.value?'?cat='+encodeURIComponent(select.value):'')}
+  select.onchange=()=>{visit((archive?'archive':'notes')+'.html'+(select.value?'?cat='+encodeURIComponent(select.value):''))}
   filters.append(select)
  }
  function render(){
@@ -134,7 +136,9 @@ if(heart){
  const id=heart.dataset.like, key='paper.like.'+id
  const endpoint='https://zhijian-becoming.crafty-crab-2183.chatgpt.site/api/likes/'+id
  const local=location.protocol==='file:'
+ const labelNode=$('#like-label'),countNode=$('#like-count')
  const statusNode=$('#like-status')
+ signal.addEventListener("abort",()=>clearTimeout(retry))
  let busy=false, count=null, retry, state
  function read(){
   try{return JSON.parse(localStorage.getItem(key))}catch{return null}
@@ -150,12 +154,12 @@ if(heart){
  function draw(message=''){
   heart.setAttribute('aria-pressed',String(state.liked))
   heart.title=state.liked?'取消点赞':'给这篇文章点赞'
-  $('#like-label').textContent=state.liked?'已点赞':'点赞'
-  $('#like-count').textContent=count===null?'':String(count)
+  labelNode.textContent=state.liked?'已点赞':'点赞'
+  countNode.textContent=count===null?'':String(count)
   statusNode.textContent=message
  }
  async function sync(){
-  if(busy||local)return
+  if(signal.aborted||busy||local)return
   clearTimeout(retry)
   busy=true
   const pending=state.pending, liked=state.liked
@@ -180,7 +184,7 @@ if(heart){
   }finally{
    clearTimeout(timer)
    busy=false
-   if(state.pending)retry=setTimeout(sync,success?0:30000)
+   if(!signal.aborted&&state.pending)retry=setTimeout(sync,success?0:30000)
   }
  }
  heart.onclick=()=>{
@@ -195,11 +199,112 @@ if(heart){
   draw(local?'本地预览，仅保存在本机':'正在同步…')
   sync()
  }
- addEventListener('storage',ev=>{
+ listen('storage',ev=>{
   if(ev.key===key){state=read()||fresh();draw();sync()}
  })
- addEventListener('online',sync)
- addEventListener('pageshow',ev=>{if(ev.persisted){state=read()||fresh();draw();sync()}})
+ listen('online',sync)
+ listen('pageshow',ev=>{if(ev.persisted){state=read()||fresh();draw();sync()}})
  draw(local?'本地预览，仅保存在本机':'')
  sync()
+}
+
+ scrollState()
+}
+const audio=$('#soundtrack'), toggle=$('#music'), notice=$('#music-status')
+const song='松本文紀 · 夢の歩みを見上げて'
+let noticeTimer
+function announce(text){
+ clearTimeout(noticeTimer)
+ notice.textContent=text
+ noticeTimer=setTimeout(()=>notice.textContent='',3500)
+}
+function reflect(){
+ toggle.setAttribute('aria-pressed',String(!audio.paused))
+ toggle.title=(audio.paused?'播放':'暂停')+' · '+song
+ toggle.setAttribute('aria-label',toggle.title)
+}
+audio.volume=.42
+audio.onplay=reflect
+audio.onpause=reflect
+audio.onplaying=()=>announce(song)
+function remember(){
+ try{sessionStorage.setItem('paper.sound',JSON.stringify([audio.currentTime,!audio.paused]))}catch{}
+}
+async function play(){
+ try{
+  if(audio.error)audio.load()
+  await audio.play()
+ }catch(err){
+  if(err.name!=='AbortError')announce(err.name==='NotAllowedError'?'点击音符继续播放':'音乐加载失败，点击重试')
+  reflect()
+ }
+}
+toggle.onclick=()=>{
+ if(audio.paused)play()
+ else{audio.pause();announce('音乐已暂停')}
+}
+addEventListener('pagehide',remember)
+addEventListener('pageshow',()=>reflect())
+reflect()
+try{
+ const [time,on]=JSON.parse(sessionStorage.getItem('paper.sound')||'[0,false]')
+ if(time>0)audio.currentTime=time
+ if(on)play()
+}catch{}
+
+// Keep the same audio element mounted while navigating between posts.
+let lifecycle,transition,activePath=location.pathname+location.search
+function mount(){
+ lifecycle?.abort()
+ lifecycle=new AbortController()
+ initPage(lifecycle.signal)
+}
+mount()
+async function visit(url,pop=false){
+ if(location.protocol==='file:'){location.assign(url);return}
+ transition?.abort()
+ const request=transition=new AbortController()
+ const timer=setTimeout(()=>request.abort(),12000)
+ try{
+  const result=await fetch(url,{signal:request.signal})
+  if(!result.ok)throw Error()
+  const doc=new DOMParser().parseFromString(await result.text(),'text/html')
+  if(!doc.querySelector('#main')||!doc.querySelector('#soundtrack'))throw Error()
+  if(doc.querySelector('#filters')&&typeof entries==='undefined'){
+   await new Promise((resolve,reject)=>{
+    const script=document.createElement('script')
+    script.src='entries.js';script.onload=resolve;script.onerror=reject
+    document.head.append(script)
+   })
+  }
+  if(request!==transition)return
+  if(!pop){
+   history.replaceState({y:scrollY},'',location.href)
+   history.pushState({y:0},'',url)
+  }
+  activePath=location.pathname+location.search
+  document.title=doc.title
+  $('meta[name=description]').content=doc.querySelector('meta[name=description]').content
+  $('dialog').close()
+  for(const selector of ['header','#main'])$(selector).replaceWith(doc.querySelector(selector))
+  mount()
+  if(!$('#query')&&!$('#filters input'))$('#main').focus({preventScroll:true})
+  const target=document.getElementById(new URL(url,location.href).hash.slice(1))
+  if(target)target.scrollIntoView({behavior:'instant'})
+  else scrollTo({top:pop?history.state?.y||0:0,behavior:'instant'})
+ }catch{
+  if(request===transition)location.assign(url)
+ }finally{clearTimeout(timer)}
+}
+if(location.protocol!=='file:'){
+ document.addEventListener('click',e=>{
+  const a=e.target.closest('a[href]')
+  if(!a||e.defaultPrevented||e.button||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||a.target||a.hasAttribute('download'))return
+  const u=new URL(a.href)
+  if(u.origin!==location.origin||!u.pathname.endsWith('.html')||!u.pathname.startsWith(new URL('.',location.href).pathname))return
+  if(u.hash&&u.pathname===location.pathname&&u.search===location.search)return
+  e.preventDefault()
+  visit(u.href)
+ })
+ addEventListener('popstate',()=>{if(activePath!==location.pathname+location.search)visit(location.href,true)})
 }

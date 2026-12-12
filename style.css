@@ -160,3 +160,12 @@ nav.open{display:flex}
 .heart[aria-pressed=true] svg{fill:currentColor}
 #like-count:not(:empty){padding-left:12px;border-left:1px solid currentColor;font:17px Georgia}
 #like-status{display:block;min-height:24px;margin-top:6px}
+
+#music,#music-status{position:fixed;z-index:4;bottom:calc(24px + env(safe-area-inset-bottom));background:var(--ink);color:var(--paper);box-shadow:0 3px 16px #061d3626}
+#music{right:18px;width:46px;height:46px;border-radius:50%;border:1px solid var(--paper)}
+#music[aria-pressed=true]{color:var(--ink);background:var(--paper);border:2px solid #bd9550}
+#music[aria-pressed=false] svg:last-child,#music[aria-pressed=true] svg:first-child,#music-status:empty{display:none}
+#music-status{right:74px;max-width:calc(100vw - 90px);border-radius:10px;font-size:13px;padding:9px 14px;pointer-events:none}
+#top{bottom:calc(82px + env(safe-area-inset-bottom));z-index:3}
+footer .wrap{padding-right:65px}
+#main:focus{outline:none}
